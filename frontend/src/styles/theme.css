@@ -1,0 +1,112 @@
+/* src/styles/theme.css */
+
+:root {
+  /* Fonts */
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-heading: "Playwrite NZ Basic", cursive;
+
+  /* Layout surfaces */
+  --app-bg: #000000;
+  --app-panel: #0f1117;
+
+  /* Text colors */
+  --text-heading: #3C0D61;
+  --text-body: #fafafa;
+  --text-muted: #a1a1aa;
+
+  /* Buttons */
+  --btn-bg: #3C0D61;
+  --btn-text: #ffffff;
+
+  /* Inputs / borders */
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --input-border: rgba(255, 255, 255, 0.12);
+
+  /* Focus ring */
+  --focus-ring: rgba(108, 17, 148, 0.40);
+
+  /* Auth effects */
+  --auth-left-gradient: radial-gradient(
+      1200px circle at 20% 0%,
+      rgba(108, 17, 148, 0.18),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px circle at 80% 90%,
+      rgba(108, 17, 148, 0.08),
+      transparent 60%
+    );
+
+  --auth-overlay-gradient: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.35),
+    rgba(0, 0, 0, 0.60),
+    rgba(0, 0, 0, 0.90)
+  );
+
+  --auth-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.9);
+  --auth-glow: 0 0 30px rgba(108, 17, 148, 0.22);
+}
+
+/* Default font for everything */
+html,
+body {
+  font-family: var(--font-body);
+  font-style: normal;
+}
+
+/* Heading font only */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-optical-sizing: auto;
+  font-style: normal;
+  font-weight: 400; /* Playwrite NZ Basic supports 100..400 from your link */
+}
+
+/* Optional: global focus outline */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Dark mode: keep identical if you force dark mode */
+.dark {
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-heading: "Playwrite NZ Basic", cursive;
+
+  --app-bg: #000000;
+  --app-panel: #0f1117;
+
+  --text-heading: #6c1194;
+  --text-body: #fafafa;
+  --text-muted: #a1a1aa;
+
+  --btn-bg: #6c1194;
+  --btn-text: #ffffff;
+
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --input-border: rgba(255, 255, 255, 0.12);
+
+  --focus-ring: rgba(108, 17, 148, 0.40);
+
+  --auth-left-gradient: radial-gradient(
+      1200px circle at 20% 0%,
+      rgba(108, 17, 148, 0.18),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px circle at 80% 90%,
+      rgba(108, 17, 148, 0.08),
+      transparent 60%
+    );
+
+  --auth-overlay-gradient: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.35),
+    rgba(0, 0, 0, 0.60),
+    rgba(0, 0, 0, 0.90)
+  );
+
+  --auth-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.9);
+  --auth-glow: 0 0 30px rgba(108, 17, 148, 0.22);
+}
