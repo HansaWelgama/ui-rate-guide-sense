@@ -20,38 +20,29 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: any) {
-    this.logger.log('🔐 Token validation started');
-    this.logger.log(`User ID: ${payload.sub}, Token iat: ${payload.iat}`);
-    
+    // NO LOGS HERE - completely silent unless error
+
     const user = await this.usersService.findById(payload.sub);
-    
+
     if (!user) {
-      this.logger.warn('❌ User not found');
+      this.logger.warn('User not found');
       throw new UnauthorizedException('User no longer exists');
     }
-
-    this.logger.log(`✅ User found: ${user.email}`);
-    this.logger.log(`passwordChangedAt: ${user.passwordChangedAt}`);
 
     if (user.passwordChangedAt) {
       const passwordChangedTimestamp = Math.floor(user.passwordChangedAt.getTime() / 1000);
       const tokenIssuedAt = payload.iat;
 
-      this.logger.log(`Password changed: ${passwordChangedTimestamp}, Token issued: ${tokenIssuedAt}`);
-      this.logger.log(`Changed AFTER token? ${passwordChangedTimestamp > tokenIssuedAt}`);
-
       if (passwordChangedTimestamp > tokenIssuedAt) {
-        this.logger.warn('❌ REJECTING - Password changed after token issued');
+        this.logger.warn('Password changed after token issued');
         throw new UnauthorizedException('Password was changed. Please login again.');
       }
-    } else {
-      this.logger.warn('⚠️ passwordChangedAt is NULL');
     }
 
-    this.logger.log('✅ Token validation passed');
-    return { 
-      userId: payload.sub, 
-      email: payload.email 
+    // Silent success - returns user data, no log spam
+    return {
+      userId: payload.sub,
+      email: payload.email,
     };
   }
 }

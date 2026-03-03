@@ -1,5 +1,5 @@
 // ============================================================================
-// EXISTING CODE (Keep this)
+// EXISTING CODE (Keep unchanged)
 // ============================================================================
 
 export async function apiRequest(url: string, options: RequestInit = {}) {
@@ -14,10 +14,8 @@ export async function apiRequest(url: string, options: RequestInit = {}) {
     },
   });
 
-  // Check for token invalidation
   if (response.status === 401) {
     const data = await response.json();
-    
     if (data.message === 'Password was changed. Please login again.') {
       localStorage.removeItem('access_token');
       alert('Your password was changed. Please login again.');
@@ -30,38 +28,26 @@ export async function apiRequest(url: string, options: RequestInit = {}) {
 }
 
 // ============================================================================
-// NEW ML PREDICTION FUNCTIONS (Add these)
+// UPDATED: predictUIQuality — now accepts s3Keys from Lambda upload
 // ============================================================================
 
-/**
- * Predict UI Quality using ML Service
- * @param files - Array of image files to analyze
- * @returns Prediction results with scores and feedback
- */
-export async function predictUIQuality(files: File[]) {
+export async function predictUIQuality(s3Keys: string[]) {
   const token = localStorage.getItem('access_token');
-  
+
   if (!token) {
     throw new Error('You must be logged in to use this feature');
   }
 
-  // Create FormData for file upload
-  const formData = new FormData();
-  files.forEach((file) => {
-    formData.append('images', file);
-  });
-
   try {
-    const response = await fetch('http://localhost:3000/ml/predict', {
+    const response = await fetch('http://localhost:3000/ml/predict-s3', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
-        // Note: Don't set Content-Type for FormData, browser sets it automatically
+        'Content-Type': 'application/json',
       },
-      body: formData,
+      body: JSON.stringify({ s3_keys: s3Keys }),
     });
 
-    // Check for auth errors
     if (response.status === 401) {
       const data = await response.json();
       if (data.message === 'Password was changed. Please login again.') {
@@ -73,50 +59,38 @@ export async function predictUIQuality(files: File[]) {
       throw new Error('Unauthorized. Please login again.');
     }
 
-    // Check for other errors
     if (!response.ok) {
       const errorData = await response.json();
       throw new Error(errorData.message || 'Prediction failed');
     }
 
-    const result = await response.json();
-    return result;
+    return await response.json();
 
   } catch (error: any) {
     console.error('Prediction error:', error);
-    
-    if (error.message === 'Token invalidated') {
-      throw error;
-    }
-    
+    if (error.message === 'Token invalidated') throw error;
     if (error.message?.includes('Failed to fetch')) {
       throw new Error('Cannot connect to server. Please check if backend is running.');
     }
-    
     throw new Error(error.message || 'Failed to predict UI quality');
   }
 }
 
-/**
- * Check ML Service Health
- * @returns Health status of ML service
- */
+// ============================================================================
+// KEEP: checkMLHealth (unchanged)
+// ============================================================================
+
 export async function checkMLHealth() {
   const token = localStorage.getItem('access_token');
-  
+
   try {
     const response = await fetch('http://localhost:3000/ml/health', {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
+      headers: { 'Authorization': `Bearer ${token}` },
     });
 
-    if (!response.ok) {
-      throw new Error('ML service is offline');
-    }
+    if (!response.ok) throw new Error('ML service is offline');
+    return await response.json();
 
-    const data = await response.json();
-    return data;
   } catch (error) {
     console.error('Health check failed:', error);
     throw new Error('ML service is not available');

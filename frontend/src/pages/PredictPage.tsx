@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { predictUIQuality } from "@/lib/api";
+import { uploadAllScreenshots } from "@/lib/uploadScreenshot";
+
 
 import {
   Select,
@@ -155,11 +157,29 @@ export default function PredictPage() {
     setStatusMsg("Validating input...");
 
     try {
-      setProgress(30);
-      setStatusMsg("Uploading screenshots to ML service...");
+      setProgress(20);
+      setStatusMsg("Verifying screenshots...");
 
-      // Call ML prediction API
-      const result = await predictUIQuality(files);
+      // ── STEP 1: Upload & verify via Lambda → S3 ──────────────────
+      const { s3Keys, failures } = await uploadAllScreenshots(files);
+
+      if (failures.length > 0) {
+        const msg = failures
+          .map((f) => `• ${f.fileName}: ${f.errors.join(", ")}`)
+          .join("\n");
+        alert(`Some screenshots failed verification:\n\n${msg}`);
+        setRunning(false);
+        setProgress(0);
+        setStatusMsg("");
+        return;
+      }
+
+      setProgress(40);
+      setStatusMsg(`✅ ${s3Keys.length} screenshot(s) verified & stored. Running ML...`);
+
+      // ── STEP 2: Call ML prediction API ───────────────────────────
+      const result = await predictUIQuality(s3Keys);
+
 
       setProgress(70);
       setStatusMsg("Analyzing UI quality...");
@@ -191,7 +211,8 @@ export default function PredictPage() {
             installs,
           },
           fileNames: files.map((f) => f.name),
-          imagePreviewUrls, // ✅ IMAGE PREVIEW URLS
+          imagePreviewUrls,
+          s3Keys,
           uploadTime: new Date().toISOString(),
         },
         replace: true,
