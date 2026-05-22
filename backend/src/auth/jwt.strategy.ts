@@ -20,7 +20,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: any) {
-    // NO LOGS HERE - completely silent unless error
+
 
     const user = await this.usersService.findById(payload.sub);
 
@@ -39,7 +39,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
-    // Silent success - returns user data, no log spam
     return {
       userId: payload.sub,
       email: payload.email,

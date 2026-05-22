@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { MlModule } from './ml/ml.module';
+import { PredictionsModule } from './predictions/predictions.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { MlModule } from './ml/ml.module';
     AuthModule,
     UsersModule,
     MlModule,
+    PredictionsModule,
   ],
 })
 export class AppModule {}

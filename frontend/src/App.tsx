@@ -9,6 +9,7 @@ import DashboardLayout from "./pages/DashboardLayout";
 import PredictPage from "./pages/PredictPage";
 import ResultsPage from "./pages/ResultsPage";
 import HistoryPage from "./pages/HistoryPage";
+import AboutPage from "./pages/AboutPage";
 
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
         <Route index element={<PredictPage />} />
         <Route path="results/:runId" element={<ResultsPage />} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="about" element={<AboutPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/auth/sign-in" replace />} />

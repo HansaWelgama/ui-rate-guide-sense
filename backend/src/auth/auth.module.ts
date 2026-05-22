@@ -11,7 +11,6 @@ import { JwtStrategy } from './jwt.strategy';
   imports: [
     UsersModule,
     PassportModule,
-    // ✅ CRITICAL FIX: Use registerAsync to load JWT_SECRET after .env is loaded
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

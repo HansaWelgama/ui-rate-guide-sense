@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,9 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
-import { predictUIQuality } from "@/lib/api";
+import { predictUIQuality, saveAppMetadata } from "@/lib/api";
 import { uploadAllScreenshots } from "@/lib/uploadScreenshot";
-
 
 import {
   Select,
@@ -19,138 +18,163 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import {
+  ImagePlus,
+  Trash2,
+  X,
+  LayoutDashboard,
+  Cpu,
+  Loader2,
+  Play,
+  FolderOpen,
+  PlusCircle,
+} from "lucide-react";
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:3000";
+const MAX_FILES = 10;
+
+function authHeader(): Record<string, string> {
+  const token = localStorage.getItem("access_token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 const CATEGORIES = [
-  "Education",
-  "Productivity",
-  "Business",
-  "Social",
-  "Communication",
-  "Tools",
-  "Finance",
-  "Health & Fitness",
-  "Shopping",
-  "Entertainment",
-  "Travel",
-  "Food & Drink",
-  "News & Magazines",
-  "Lifestyle",
-  "Photography",
-  "Music & Audio",
-  "Sports",
-  "Maps & Navigation",
-  "Books & Reference",
-  "Medical",
+  "Education", "Productivity", "Business", "Social", "Communication",
+  "Tools", "Finance", "Health & Fitness", "Shopping", "Entertainment",
+  "Travel", "Food & Drink", "News & Magazines", "Lifestyle", "Photography",
+  "Music & Audio", "Sports", "Maps & Navigation", "Books & Reference", "Medical",
 ];
 
-type InputSource = "upload" | "demo";
 type AppType = "Free" | "Paid";
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 export default function PredictPage() {
   const navigate = useNavigate();
 
-  const [source, setSource] = useState<InputSource>("upload");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles]     = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
 
+  // Hidden file input - triggered programmatically by the styled button
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewsRef  = useRef<string[]>([]);
 
-  const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
-  const [type, setType] = useState<AppType>("Free");
-  const [price, setPrice] = useState("0");
+  const [name, setName]                   = useState("");
+  const [category, setCategory]           = useState("");
+  const [type, setType]                   = useState<AppType>("Free");
+  const [price, setPrice]                 = useState("0");
   const [contentRating, setContentRating] = useState("");
-  const [shortDesc, setShortDesc] = useState("");
-  const [sizeMb, setSizeMb] = useState("");
-  const [installs, setInstalls] = useState("");
+  const [shortDesc, setShortDesc]         = useState("");
+  const [sizeMb, setSizeMb]               = useState("");
+  const [installs, setInstalls]           = useState("");
 
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [running, setRunning]     = useState(false);
+  const [progress, setProgress]   = useState(0);
   const [statusMsg, setStatusMsg] = useState("");
 
-  // Auto-clear price if switching to Free
-  useMemo(() => {
-    if (type === "Free" && price !== "0") setPrice("0");
+  useEffect(() => {
+    if (type === "Free") setPrice("0");
   }, [type]);
 
-  const setNativeInputFiles = (nextFiles: File[]) => {
-    const input = fileInputRef.current;
-    if (!input) return;
-
-    const dt = new DataTransfer();
-    nextFiles.forEach((f) => dt.items.add(f));
-    input.files = dt.files;
-  };
-
-  const clearAllFiles = () => {
-    previews.forEach((u) => URL.revokeObjectURL(u));
-    setFiles([]);
-    setPreviews([]);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
-
-  const onPickFiles = (picked: FileList | null) => {
-    if (!picked) return;
-
-    previews.forEach((u) => URL.revokeObjectURL(u));
-    const arr = Array.from(picked);
-    
-    // Limit to 10 images
-    const limited = arr.slice(0, 10);
-    setFiles(limited);
-    const urls = limited.map((f) => URL.createObjectURL(f));
-    setPreviews(urls);
-  };
-
-  const removeFileAt = (index: number) => {
-    const url = previews[index];
-    if (url) URL.revokeObjectURL(url);
-
-    const nextFiles = files.filter((_, i) => i !== index);
-    const nextPreviews = previews.filter((_, i) => i !== index);
-
-    setFiles(nextFiles);
-    setPreviews(nextPreviews);
-    setNativeInputFiles(nextFiles);
-
-    if (nextFiles.length === 0 && fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  };
-
+  // Revoke all object URLs on unmount
   useEffect(() => {
     return () => {
-      previews.forEach((u) => URL.revokeObjectURL(u));
+      previewsRef.current.forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
 
+  // ── File helpers ─────────────────────────────────────────────────────────────
+
+  const applyFiles = (nextFiles: File[], nextPreviews: string[]) => {
+    setFiles(nextFiles);
+    setPreviews(nextPreviews);
+    previewsRef.current = nextPreviews;
+  };
+
+  /**
+   * ADDITIVE merge: newly picked files are appended to the current selection.
+   * Already-selected files with the same name+size are deduplicated.
+   * Total capped at MAX_FILES (10).
+   */
+  const onPickFiles = (picked: FileList | null) => {
+    if (!picked || picked.length === 0) return;
+
+    const incoming = Array.from(picked);
+
+    // Deduplicate by name+size against existing selection
+    const existing = files;
+    const existingKeys = new Set(existing.map((f) => `${f.name}__${f.size}`));
+    const newOnly = incoming.filter(
+      (f) => !existingKeys.has(`${f.name}__${f.size}`)
+    );
+
+    const merged = [...existing, ...newOnly].slice(0, MAX_FILES);
+
+    // Build new object URLs only for newly added files
+    const existingPreviews = previews.slice(0, existing.length);
+    const newPreviews = newOnly
+      .slice(0, MAX_FILES - existing.length)
+      .map((f) => URL.createObjectURL(f));
+
+    const mergedPreviews = [...existingPreviews, ...newPreviews].slice(
+      0,
+      MAX_FILES
+    );
+
+    applyFiles(merged, mergedPreviews);
+
+    // Reset native input so the same file can be picked again later
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const removeFileAt = (index: number) => {
+    // Revoke only the URL being removed
+    const url = previews[index];
+    if (url) URL.revokeObjectURL(url);
+
+    const nextFiles    = files.filter((_, i) => i !== index);
+    const nextPreviews = previews.filter((_, i) => i !== index);
+    applyFiles(nextFiles, nextPreviews);
+  };
+
+  const clearAllFiles = () => {
+    previewsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    applyFiles([], []);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  // ── Validation ────────────────────────────────────────────────────────────────
+
   const validate = (): string | null => {
-    if (source === "upload" && files.length === 0)
-      return "Please upload at least 1 UI screenshot.";
-
-    if (!name.trim()) return "Name is required.";
-    if (!category.trim()) return "Category is required.";
+    if (files.length === 0)    return "Please select at least 1 UI screenshot.";
+    if (!name.trim())          return "Name is required.";
+    if (!category.trim())      return "Category is required.";
     if (!contentRating.trim()) return "Content rating is required.";
-    if (!shortDesc.trim()) return "Short description is required.";
-    if (shortDesc.length > 80)
-      return "Short description must be <= 80 characters.";
-
+    if (!shortDesc.trim())     return "Short description is required.";
+    if (shortDesc.length > 80) return "Short description must be ≤ 80 characters.";
     if (type === "Paid") {
       const p = Number(price);
       if (!price.trim() || Number.isNaN(p) || p <= 0)
         return "Price must be > 0 when Type = Paid.";
     } else {
-      if (price !== "0") return "Price must be 0 when Type = Free.";
+      if (Number(price) !== 0) return "Price must be 0 when Type = Free.";
     }
-
     return null;
   };
 
+  const resetRunState = () => {
+    setRunning(false);
+    setProgress(0);
+    setStatusMsg("");
+  };
+const normalizeFileName = (name: string) =>
+  name.replace(/\.(jpg|jpeg|png)$/i, '');
+  // ── Main prediction flow ──────────────────────────────────────────────────────
+
   const runPrediction = async () => {
     const err = validate();
-    if (err) {
-      alert(err);
-      return;
-    }
+    if (err) { alert(err); return; }
 
     setRunning(true);
     setProgress(10);
@@ -158,203 +182,291 @@ export default function PredictPage() {
 
     try {
       setProgress(20);
-      setStatusMsg("Verifying screenshots...");
+      setStatusMsg("Uploading images to S3...");
 
-      // ── STEP 1: Upload & verify via Lambda → S3 ──────────────────
       const { s3Keys, failures } = await uploadAllScreenshots(files);
 
       if (failures.length > 0) {
         const msg = failures
           .map((f) => `• ${f.fileName}: ${f.errors.join(", ")}`)
           .join("\n");
-        alert(`Some screenshots failed verification:\n\n${msg}`);
-        setRunning(false);
-        setProgress(0);
-        setStatusMsg("");
+        alert(`Some screenshots failed:\n\n${msg}`);
+        resetRunState();
         return;
       }
 
       setProgress(40);
-      setStatusMsg(`✅ ${s3Keys.length} screenshot(s) verified & stored. Running ML...`);
+      setStatusMsg("Images uploaded. Saving metadata to DB...");
 
-      // ── STEP 2: Call ML prediction API ───────────────────────────
-      const result = await predictUIQuality(s3Keys);
+      const { metadataId } = await saveAppMetadata({
+        appName: name,
+        category,
+        type,
+        price,
+        contentRating,
+        shortDesc,
+        sizeMb,
+        installs,
+        s3Keys,
+      });
 
+      setProgress(55);
+      setStatusMsg("Running ML prediction...");
 
-      setProgress(70);
-      setStatusMsg("Analyzing UI quality...");
+      const result = await predictUIQuality(s3Keys, {
+        name,
+        category,
+        type,
+        price,
+        contentRating,
+        shortDesc,
+        sizeMb,
+        installs,
+      });
 
-      console.log("✅ ML prediction result:", result);
+      setProgress(75);
+      setStatusMsg("Saving result to database...");
 
-      await new Promise((r) => setTimeout(r, 500));
+      await fetch(`${API_BASE}/predictions/metadata/${metadataId}/result`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeader(),
+        },
+        body: JSON.stringify({
+          rating:          result.predictedRating,
+          label:           result.quality_label,
+          confidence:      result.confidence,
+          screenshotCount: files.length,
+          mlResult:        result,
+          fileNames: files.map(f => normalizeFileName(f.name)),  // ✅ Removes extension
+        }),
+      });
+
+      setProgress(90);
+      setStatusMsg("Prediction complete!");
+
+      await new Promise((r) => setTimeout(r, 400));
       setProgress(100);
       setStatusMsg("Complete!");
 
-      // Generate unique run ID
-      const runId = `${name.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`;
+      const runId = `${name.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}`;
 
-      // ✅ CREATE IMAGE PREVIEWS for ResultsPage
-      const imagePreviewUrls = files.map((file) => URL.createObjectURL(file));
-
-      // Navigate to results page with ML data + app metadata + IMAGE URLS
       navigate(`/dashboard/results/${runId}`, {
         state: {
-          mlResult: result,
+          mlResult:    result,
           appMetadata: {
-            name,
-            category,
-            type,
-            price,
-            contentRating,
-            shortDesc,
-            sizeMb,
-            installs,
+            name, category, type, price,
+            contentRating, shortDesc, sizeMb, installs,
           },
-          fileNames: files.map((f) => f.name),
-          imagePreviewUrls,
+          fileNames: files.map(f => normalizeFileName(f.name)),
           s3Keys,
+          metadataId,
           uploadTime: new Date().toISOString(),
         },
         replace: true,
       });
-    } catch (error: any) {
-      console.error("❌ Prediction error:", error);
-      alert(error.message || "Prediction failed. Please check console (F12) for details.");
-      setRunning(false);
-      setProgress(0);
-      setStatusMsg("");
+
+    }  catch (error: any) {
+  console.error("Error:", error);
+  // Replace alert() with better UX
+  setStatusMsg(`Error: ${error.message}`);
+  setProgress(0);
+  alert(error.message); // Keep for now, replace with toast later
+  resetRunState();
     }
   };
 
+  const canAddMore = files.length < MAX_FILES;
+
+  // ── Render ────────────────────────────────────────────────────────────────────
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto p-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-2xl">🚀 Predict UI Quality</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="text-lg font-medium">Input Source</div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="button"
-              variant={source === "upload" ? "default" : "outline"}
-              onClick={() => setSource("upload")}
-              className="flex-1 min-w-[200px]"
-            >
-              📁 Upload Screenshots
-            </Button>
-            <Button
-              type="button"
-              variant={source === "demo" ? "default" : "outline"}
-              onClick={() => setSource("demo")}
-              className="flex-1 min-w-[200px]"
-            >
-              🎮 Demo Mode (Coming Soon)
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
 
+      {/* ── Screenshots ── */}
       <Card>
         <CardHeader>
-          <CardTitle>📱 UI Screenshots</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <ImagePlus className="h-5 w-5 text-primary" />
+            UI Screenshots
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-2">
-            <Label htmlFor="screens">Upload PNG/JPG (1-10 images)</Label>
-            <div className="flex flex-wrap items-end gap-3">
-              <Input
-                ref={fileInputRef}
-                id="screens"
-                type="file"
-                accept="image/png,image/jpeg,image/jpg"
-                multiple
-                disabled={source === "demo"}
-                onChange={(e) => onPickFiles(e.target.files)}
-                className="flex-1 min-w-[300px]"
-              />
+
+          {/* Hidden native file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/jpg"
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => onPickFiles(e.target.files)}
+          />
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Primary pick button - shown as "Select Screenshots" when empty,
+                "Add More" when files already exist */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!canAddMore}
+              className="gap-2 border-dashed hover:border-primary hover:bg-primary/5 hover:text-primary transition-colors"
+            >
+              {files.length === 0 ? (
+                <>
+                  <FolderOpen className="h-4 w-4" />
+                  Select Screenshots
+                </>
+              ) : (
+                <>
+                  <PlusCircle className="h-4 w-4" />
+                  Add More
+                  {!canAddMore && (
+                    <span className="ml-1 text-xs text-muted-foreground">
+                      (max {MAX_FILES})
+                    </span>
+                  )}
+                </>
+              )}
+            </Button>
+
+            {files.length > 0 && (
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
                 onClick={clearAllFiles}
-                disabled={source === "demo" || files.length === 0}
+                className="gap-2"
               >
-                🗑️ Clear All ({files.length})
+                <Trash2 className="h-4 w-4" />
+                Clear All
+                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs tabular-nums">
+                  {files.length}
+                </span>
               </Button>
-            </div>
-            {source === "demo" && (
-              <div className="text-sm text-orange-600 p-2 bg-orange-50 border rounded">
-                Demo mode: Upload disabled (uses sample data)
-              </div>
             )}
+
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+              {files.length} / {MAX_FILES} selected
+            </span>
           </div>
 
-          {previews.length > 0 && (
-            <div>
-              <div className="text-sm font-medium mb-2">
-                Preview ({previews.length}/10):
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {previews.map((src, idx) => (
-                  <div
-                    key={src}
-                    className="relative group aspect-video overflow-hidden rounded-lg border-2 border-dashed hover:border-blue-400"
+          <Label className="text-xs text-muted-foreground">
+            Accepted: PNG, JPG · Up to {MAX_FILES} images · Remove individual
+            screenshots below, then add new ones - your existing selection is
+            preserved.
+          </Label>
+
+          {/* Preview grid */}
+          {previews.length > 0 ? (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              {previews.map((src, idx) => (
+                <div
+                  key={src}
+                  className="relative group aspect-[9/16] overflow-hidden rounded-lg border bg-muted"
+                >
+                  <img
+                    src={src}
+                    className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                    alt={`Screenshot ${idx + 1}`}
+                  />
+                  {/* Remove button */}
+                  <button
+                    type="button"
+                    onClick={() => removeFileAt(idx)}
+                    className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-600"
+                    title="Remove"
+                    aria-label={`Remove screenshot ${idx + 1}`}
                   >
-                    <img
-                      src={src}
-                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                      alt={`Preview ${idx + 1}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeFileAt(idx)}
-                      className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-8 h-8 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:bg-red-600 shadow-lg"
-                      title="Remove"
-                    >
-                      ×
-                    </button>
+                    <X className="h-3 w-3" />
+                  </button>
+                  {/* File name tooltip on hover */}
+                  <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-2 py-1 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100 truncate">
+                    {files[idx]?.name}
                   </div>
-                ))}
-              </div>
+                  {/* Index badge */}
+                  <div className="absolute top-1.5 left-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/50 text-xs text-white font-medium">
+                    {idx + 1}
+                  </div>
+                </div>
+              ))}
+
+              {/* "Add more" tile - shown inline when under the limit */}
+              {canAddMore && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="aspect-[9/16] flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 text-muted-foreground hover:border-primary hover:text-primary transition-colors"
+                  aria-label="Add more screenshots"
+                >
+                  <PlusCircle className="h-6 w-6" />
+                  <span className="text-xs">Add more</span>
+                </button>
+              )}
             </div>
+          ) : (
+            /* Empty state drop zone */
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-muted-foreground/30 py-12 text-muted-foreground hover:border-primary hover:text-primary transition-colors"
+            >
+              <FolderOpen className="h-10 w-10" />
+              <div className="text-sm font-medium">
+                Click to select screenshots
+              </div>
+              <div className="text-xs">PNG or JPG, up to 10 images</div>
+            </button>
           )}
         </CardContent>
       </Card>
 
+      {/* ── App Metadata ── */}
       <Card>
         <CardHeader>
-          <CardTitle>📊 App Metadata</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <LayoutDashboard className="h-5 w-5 text-primary" />
+            App Metadata
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-6 md:grid-cols-2">
-          <div className="grid gap-3">
-            <Label>Name *</Label>
+
+          <div className="grid gap-2">
+            <Label htmlFor="app-name">
+              Name <span className="text-destructive">*</span>
+            </Label>
             <Input
+              id="app-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g., My Awesome Todo App"
-              className="text-lg"
             />
           </div>
 
-          <div className="grid gap-3">
-            <Label>Category *</Label>
+          <div className="grid gap-2">
+            <Label>
+              Category <span className="text-destructive">*</span>
+            </Label>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose category..." />
               </SelectTrigger>
               <SelectContent>
                 {CATEGORIES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
 
-          <div className="grid gap-3">
-            <Label>Type *</Label>
+          <div className="grid gap-2">
+            <Label>
+              Type <span className="text-destructive">*</span>
+            </Label>
             <Select value={type} onValueChange={(v) => setType(v as AppType)}>
               <SelectTrigger>
                 <SelectValue placeholder="App type..." />
@@ -366,29 +478,34 @@ export default function PredictPage() {
             </Select>
           </div>
 
-          <div className="grid gap-3">
-            <Label>Price {type === "Paid" ? "*" : ""}</Label>
+          <div className="grid gap-2">
+            <Label htmlFor="price">
+              Price {type === "Paid" && <span className="text-destructive">*</span>}
+            </Label>
             <Input
+              id="price"
               type="number"
               step="0.01"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               disabled={type === "Free"}
               placeholder="0.00"
-              className={type === "Free" ? "bg-muted" : ""}
+              className={type === "Free" ? "bg-muted text-muted-foreground" : ""}
             />
             {type === "Free" && (
-              <div className="text-xs text-muted-foreground">
-                Auto-set to $0 for Free apps
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Auto-set to $0.00 for Free apps.
+              </p>
             )}
           </div>
 
-          <div className="grid gap-3 md:col-span-2">
-            <Label>Content Rating *</Label>
+          <div className="grid gap-2 md:col-span-2">
+            <Label>
+              Content Rating <span className="text-destructive">*</span>
+            </Label>
             <Select value={contentRating} onValueChange={setContentRating}>
               <SelectTrigger>
-                <SelectValue placeholder="Age rating..." />
+                <SelectValue placeholder="Select age rating..." />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="Everyone">Everyone</SelectItem>
@@ -399,26 +516,37 @@ export default function PredictPage() {
             </Select>
           </div>
 
-          <div className="grid gap-3 md:col-span-2">
-            <Label>Short Description * (≤80 chars)</Label>
+          <div className="grid gap-2 md:col-span-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="short-desc">
+                Short Description <span className="text-destructive">*</span>
+                <span className="ml-1 font-normal text-muted-foreground">
+                  (max 80 chars)
+                </span>
+              </Label>
+              <span
+                className={`text-xs tabular-nums ${
+                  shortDesc.length > 80
+                    ? "text-destructive font-semibold"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {shortDesc.length} / 80
+              </span>
+            </div>
             <Textarea
+              id="short-desc"
               value={shortDesc}
               onChange={(e) => setShortDesc(e.target.value)}
               placeholder="Fast, beautiful todo app that syncs across devices..."
               rows={3}
             />
-            <div
-              className={`text-sm ${
-                shortDesc.length > 80 ? "text-red-600" : "text-muted-foreground"
-              }`}
-            >
-              {shortDesc.length}/80 characters
-            </div>
           </div>
 
-          <div className="grid gap-3">
-            <Label>Size (MB)</Label>
+          <div className="grid gap-2">
+            <Label htmlFor="size-mb">Size (MB)</Label>
             <Input
+              id="size-mb"
               type="number"
               value={sizeMb}
               onChange={(e) => setSizeMb(e.target.value)}
@@ -426,43 +554,56 @@ export default function PredictPage() {
             />
           </div>
 
-          <div className="grid gap-3">
-            <Label>Installs</Label>
+          <div className="grid gap-2">
+            <Label htmlFor="installs">Installs</Label>
             <Input
+              id="installs"
               value={installs}
               onChange={(e) => setInstalls(e.target.value)}
               placeholder="e.g., 100K+, 1M+"
             />
           </div>
+
         </CardContent>
       </Card>
 
-      <div className="space-y-4">
+      {/* ── Submit ── */}
+      <div className="space-y-4 pb-8">
         <Button
           onClick={runPrediction}
           disabled={running || !name || !category}
-          className="w-full h-14 text-xl font-bold shadow-xl hover:shadow-2xl transform hover:-translate-y-0.5 transition-all duration-200 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700"
+          className="w-full h-14 text-base font-semibold gap-3"
           size="lg"
         >
           {running ? (
             <>
-              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin mr-3" />
+              <Loader2 className="h-5 w-5 animate-spin" />
               Analyzing {name || "your app"}...
             </>
           ) : (
-            "🚀 Run ML Prediction"
+            <>
+              <Play className="h-5 w-5" />
+              Run ML Prediction
+            </>
           )}
         </Button>
 
         {running && (
-          <div className="space-y-2">
-            <Progress value={progress} className="h-3" />
-            <div className="text-center text-sm text-muted-foreground">
-              {statusMsg}
+          <div className="space-y-3 rounded-lg border bg-muted/40 p-4">
+            <div className="flex items-center justify-between text-sm">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                {statusMsg}
+              </div>
+              <span className="tabular-nums font-medium text-primary">
+                {progress}%
+              </span>
             </div>
+            <Progress value={progress} className="h-2" />
           </div>
         )}
       </div>
+
     </div>
   );
 }
