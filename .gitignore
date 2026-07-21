@@ -1,0 +1,11 @@
+# Ignore secrets anywhere in the project
+.env
+**/.env
+
+# Python (ml-service)
+venv/
+__pycache__/
+*.pyc
+
+# Node (frontend & backend)
+node_modules/
